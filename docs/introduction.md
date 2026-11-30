@@ -18,4 +18,4 @@ assert_eq!(period.end_date(), today);
 # }
 ```
 
-Continue with [installation](installation-and-setup.md) and [usage](usage.md). This package and its documentation remain private.
+Continue with [installation](installation-and-setup.md) and [usage](usage.md).

@@ -53,6 +53,57 @@ pub struct Country {
     pub screen_page_views: u64,
 }
 
+/// Visitors and pageviews grouped by page title.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageVisitorsAndPageViews {
+    /// Recorded page title.
+    pub page_title: String,
+    /// Distinct active users.
+    pub active_users: u64,
+    /// Screen and page view events.
+    pub screen_page_views: u64,
+}
+
+/// Visitors and pageviews grouped by page title and date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyPageVisitorsAndPageViews {
+    /// Recorded page title.
+    pub page_title: String,
+    /// Date in the property's timezone.
+    pub date: Date,
+    /// Distinct active users on this day.
+    pub active_users: u64,
+    /// Screen and page view events.
+    pub screen_page_views: u64,
+}
+
+/// A browser ranked by pageviews.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Browser {
+    /// Browser label returned by GA4.
+    pub browser: String,
+    /// Screen and page view events.
+    pub screen_page_views: u64,
+}
+
+/// An operating system ranked by pageviews.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatingSystem {
+    /// Operating system label returned by GA4.
+    pub operating_system: String,
+    /// Screen and page view events.
+    pub screen_page_views: u64,
+}
+
+/// Active users grouped by new/returning classification.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserType {
+    /// GA4 classification, including `(not set)`.
+    pub new_vs_returning: String,
+    /// Distinct active users.
+    pub active_users: u64,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Response {
@@ -85,6 +136,11 @@ pub(crate) struct Value {
 }
 
 impl Row {
+    pub fn date(&self, index: usize) -> Result<Date, Error> {
+        Date::strptime("%Y%m%d", &self.dimension_values[index].value)
+            .map_err(|_| Error::InvalidReport("invalid GA4 date".into()))
+    }
+
     pub fn count(&self, index: usize) -> Result<u64, Error> {
         self.metric_values[index]
             .value

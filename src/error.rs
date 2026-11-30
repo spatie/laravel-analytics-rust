@@ -10,6 +10,12 @@ pub enum Error {
     /// Reading a service-account file failed.
     #[error("could not read analytics credentials")]
     CredentialsIo(#[source] std::io::Error),
+    /// The configured framework credentials disk or file could not be read.
+    #[error("could not read analytics credentials from storage: {0}")]
+    Storage(laravel::Error),
+    /// The credential file is not UTF-8 JSON.
+    #[error("analytics credentials must be UTF-8 JSON")]
+    CredentialsEncoding(#[source] std::str::Utf8Error),
     /// Service-account JSON fields are missing or malformed.
     #[error("invalid analytics service-account JSON")]
     CredentialsJson(#[source] serde_json::Error),
