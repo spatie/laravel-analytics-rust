@@ -3,9 +3,11 @@
 [![Tests](https://img.shields.io/github/actions/workflow/status/spatie/laravel-analytics-rust/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/laravel-analytics-rust/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/spatie/laravel-analytics-rust/blob/main/LICENSE.md)
 
-Fetch GA4 daily visitors and pageviews, period totals, most visited pages, referrers, and countries. Service-account authentication signs real OAuth assertions, reuses tokens until renewal, and requests only read access. Reports can use a Laravel cache repository.
+Fetch GA4 visitors and pageviews by page or date, period totals, most visited pages, referrers, browsers, countries, operating systems, and user types. Custom queries support filters and sorting. Realtime reports use explicit minute ranges. Service-account authentication requests only read access and reuses tokens until renewal.
 
-This package is private and has `publish = false`. Do not publish its crate or documentation.
+Use native typed configuration, storage disks for credentials, and optional cache repositories. Credentials and service registration stay application-owned.
+
+This crate is not published to crates.io. Install it from a checkout or a pinned Git revision.
 
 ## Support us
 
@@ -17,11 +19,11 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a private checkout:
+Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a local checkout:
 
 ```toml
 [dependencies]
-spatie-analytics = { path = "../laravel-analytics-rust" }
+spatie-laravel-analytics = { path = "../laravel-analytics-rust" }
 ```
 
 ## Usage

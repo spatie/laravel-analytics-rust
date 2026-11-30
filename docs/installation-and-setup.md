@@ -5,11 +5,11 @@ weight: 3
 
 Requires Rust 1.99 or newer, Tokio, HTTPS access to Google's OAuth and Analytics Data API endpoints, and the real `laravel-rust =0.1.0` framework. No replacement framework is bundled. The default framework features are disabled; the application enables any additional features it needs.
 
-Use a path dependency from a private checkout, or a private Git dependency pinned to a reviewed revision. This crate is not published.
+Use a path dependency from a local checkout, or a Git dependency pinned to a reviewed revision. This crate is not published to crates.io.
 
 ```toml
 [dependencies]
-spatie-analytics = { path = "../laravel-analytics-rust" }
+spatie-laravel-analytics = { path = "../laravel-analytics-rust" }
 laravel-rust = { version = "=0.1.0", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -28,7 +28,39 @@ The account requests `https://www.googleapis.com/auth/analytics.readonly`. Keep 
 
 Cloned clients share the HTTP pool and the service-account token cache. A new client has its own token cache. `jsonwebtoken` signs RS256 assertions; the token cache renews within 20 seconds of expiry and serializes concurrent token exchanges. Authentication failures and timeouts propagate to the caller. Token and report requests are not automatically retried; callers can back off on quota or transient failures without hiding configuration and permission failures.
 
-The report transport deliberately implements only the required `runReport` operations. The generated `google-analyticsdata1_beta` client covers much more of the API and brings its Hyper client types into the boundary. The smaller `google-analytics-api-ga4` client uses a fixed endpoint, which prevents this package's local fixture/proxy configuration. Both inspected `gcp_auth` and `yup-oauth2` service-account implementations encode padded JWT segments; the strict local JWT verifier rejected `gcp_auth` 0.12.7 assertions. That version also retries rejected token requests and discards OAuth error details. This package instead uses `jsonwebtoken` for signing and reqwest for the OAuth and report requests. No cryptographic signing implementation is maintained here.
+The transport supports `runReport` and `runRealtimeReport`. It uses `jsonwebtoken` for RS256 signing and reqwest for OAuth and reports. No cryptographic signing implementation is maintained here.
+
+## Typed configuration and storage
+
+`Config` derives the framework's native `laravel::config::Section`. Its environment settings are:
+
+- `ANALYTICS_PROPERTY_ID`: numeric property ID. Required when constructing a client.
+- `ANALYTICS_CREDENTIALS_DISK`: a configured private storage disk. Defaults to `local`.
+- `ANALYTICS_CREDENTIALS_PATH`: disk-relative path. Defaults to `analytics/service-account-credentials.json`.
+- `ANALYTICS_CACHE_STORE`: optional named cache store. Unset means no report cache.
+- `ANALYTICS_CACHE_LIFETIME_IN_MINUTES`: successful report lifetime, default 1440 minutes. Zero disables caching.
+
+Load the package's config section in `with_config` using `Config::from_env`, or supply your own typed `Config` with `config.set(...)`. Neither operation loads credentials or makes network requests. Calling `Analytics::from_config` explicitly reads the selected storage disk and attaches the selected cache store. Do this inside an application scope, service factory, request, or command.
+
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+use spatie_analytics::{Analytics, Config};
+
+let app = laravel::Application::configure()
+    .with_config(|config, env| { config.set(Config::from_env(env)); })
+    .create();
+app.boot().await.unwrap();
+app.scope(async || {
+    let config = app.config().section::<Config>().clone();
+    Analytics::from_config(config).await
+}).await?;
+# Ok(())
+# }
+```
+
+Keep the selected disk private. Do not place service-account JSON on a public disk. Direct file and JSON constructors remain available for secret mounts and caller-supplied credentials. They do not read storage or attach a cache from config; use `with_cache` explicitly with those constructors.
+
+There is no automatic service provider, credential discovery, or package install command. The application chooses the client lifetime, disk and cache. Register a configured client with the native container when sharing it between handlers.
 
 ## Framework cache
 

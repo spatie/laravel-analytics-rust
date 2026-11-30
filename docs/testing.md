@@ -39,6 +39,8 @@ CI runs stable checks on Linux, macOS and Windows, and the MSRV and audit checks
 
 `tests/analytics.rs` runs synthetic OAuth and GA4 endpoints on loopback. It verifies the RSA signature and JWT issuer, audience, scope and lifetime, bearer headers, token reuse/renewal, report bodies, typed results, pagination, malformed responses, API errors and timeouts. Framework tests boot the real `laravel-rust =0.1.0` application and exercise container resolution, memory-cache hits, expiry and error recovery. They do not emulate or replace the framework.
 
+`tests/core_reports.rs` covers the named report scenarios, custom query casting and ordering, filters, realtime request fields, and property switching. Its `#[laravel::test]` cases use native typed config, `storage::fake`, the memory cache and the framework clock. They check cache serialization, expiry, disabled caching and missing credentials.
+
 The PEM files in `tests/fixtures` are generated test keys, not Google credentials. They have never been registered with Google. All regular tests are credential-free and make no requests to Google. Documentation marked `no_run` compiles but does not execute credential-dependent operations.
 
 ## Credentialed validation

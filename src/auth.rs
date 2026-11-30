@@ -4,7 +4,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::{Error, analytics::endpoint};
+use crate::{Error, config::endpoint};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/analytics.readonly";
 

@@ -6,6 +6,38 @@ fn date(value: &str) -> Date {
     value.parse().unwrap()
 }
 
+// Ported from PHP PeriodTest.php with an explicit property-local "today".
+#[test]
+fn creates_day_month_year_and_explicit_periods() {
+    for (period, start, end) in [
+        (
+            Period::days(10, date("2016-01-01")).unwrap(),
+            "2015-12-22",
+            "2016-01-01",
+        ),
+        (
+            Period::months(10, date("2016-01-10")).unwrap(),
+            "2015-03-10",
+            "2016-01-10",
+        ),
+        (
+            Period::years(2, date("2016-01-12")).unwrap(),
+            "2014-01-12",
+            "2016-01-12",
+        ),
+        (
+            Period::create(date("2015-12-22"), date("2016-01-01")).unwrap(),
+            "2015-12-22",
+            "2016-01-01",
+        ),
+    ] {
+        assert_eq!(
+            (period.start_date(), period.end_date()),
+            (date(start), date(end))
+        );
+    }
+}
+
 #[test]
 fn inclusive_lookbacks_cross_calendar_boundaries_and_clamp_month_ends() {
     let today = date("2024-03-31");
