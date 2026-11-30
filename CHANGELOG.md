@@ -1,7 +1,9 @@
 # Changelog
 
-All notable changes to `{{crate_name}}` will be documented in this file.
+All notable changes to `spatie-analytics` will be documented in this file.
 
 ## Unreleased
 
-- Initial development.
+- Add typed GA4 daily, period-total, page, referrer, and country reports.
+- Add service-account OAuth authentication and explicit error handling.
+- Add pagination and optional real framework report caching.

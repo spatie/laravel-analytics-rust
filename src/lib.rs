@@ -1,15 +1,18 @@
 #![doc = include_str!("../README.md")]
 
-/// Returns a greeting addressed to `name`.
-///
-/// ```rust
-/// # use {{crate_import}}::greet;
-/// assert_eq!(greet("Freek"), "Hello, Freek!");
-/// ```
-#[must_use]
-pub fn greet(name: &str) -> String {
-    format!("Hello, {name}!")
-}
+mod analytics;
+mod auth;
+mod error;
+mod period;
+mod report;
+
+pub use analytics::{Analytics, Config};
+pub use error::Error;
+pub use jiff::civil::Date;
+pub use period::Period;
+pub use report::{
+    Country, DailyVisitorsAndPageViews, MostVisitedPage, Referrer, VisitorsAndPageViews,
+};
 
 #[cfg(doctest)]
 mod guide {
