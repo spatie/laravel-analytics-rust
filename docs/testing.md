@@ -17,7 +17,7 @@ cargo package --locked --allow-dirty --list
 - CI sets both `RUSTFLAGS` and `RUSTDOCFLAGS` to `-D warnings`. Use the same values locally for warning-free compilation and rustdoc.
 - In POSIX shells, prefix commands with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
 - Clippy includes all default checks and selected pedantic checks for unnecessary clones, closure/method syntax, unused receivers, and ignored consuming builders.
-- `cargo package --list` checks the source file selection. CI copies those files to a clean directory and runs integration tests and doctests again, retaining the original Git dependency declarations. A registry archive cannot resolve the unpublished package-tools dependency because Cargo strips Git sources when preparing it. Nothing is published.
+- `cargo package --list` checks the source file selection. CI copies those files to a clean directory and runs integration tests and doctests again. Version 0.1.0 and package-tools 0.1.0 are published on crates.io; `cargo package --locked` verifies a registry archive without publishing it.
 - README.md and all Markdown guides participate in rustdoc tests. Hidden `# ` setup lines compile; runnable examples assert their results. Credential-dependent `no_run` examples compile without execution.
 
 - Check the minimum supported Rust version:

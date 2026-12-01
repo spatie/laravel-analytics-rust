@@ -6,12 +6,12 @@ weight: 3
 ## Install the crate
 
 - Requires Rust 1.99 or newer, Tokio, and `laravel-rust =0.1.0`.
-- Install from a local checkout or a Git dependency pinned to a reviewed revision. This crate is not published to crates.io.
+- Install version 0.1.0 from crates.io.
 - Framework default features are disabled. Enable any additional framework features in your application.
 
 ```toml
 [dependencies]
-spatie-laravel-analytics = { path = "../laravel-analytics-rust" }
+spatie-laravel-analytics = "0.1.0"
 laravel-rust = { version = "=0.1.0", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
