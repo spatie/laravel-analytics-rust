@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use laravel::http::client::reqwest;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -107,8 +108,8 @@ impl Analytics {
         let token = self.auth.token(&self.http).await?;
         let response = self
             .http
-            .post(url.clone())
-            .bearer_auth(&token)
+            .post(url.as_str())
+            .token(&token)
             .json(request)
             .send()
             .await
@@ -120,9 +121,9 @@ impl Analytics {
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse().ok())
             .map(Duration::from_secs);
-        let body = response.bytes().await.map_err(Error::Transport)?;
+        let body = response.bytes();
         if !status.is_success() {
-            let error: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let error: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
             return Err(Error::Api {
                 status: status.as_u16(),
                 code: error["error"]["status"].as_str().unwrap_or_default().into(),
@@ -133,6 +134,6 @@ impl Analytics {
                 retry_after,
             });
         }
-        Ok(serde_json::from_slice(&body)?)
+        Ok(serde_json::from_slice(body)?)
     }
 }

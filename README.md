@@ -21,7 +21,7 @@ let pages = analytics
 # }
 ```
 
-Supply `today` in your GA4 property's timezone. The example needs a service account with access to that property.
+Supply `today` in your GA4 property's timezone. The example needs a service account with access to that property and runs inside a Laravel request, command or `app.scope(...)`. OAuth and reports use a dedicated native HTTP client, so Laravel's HTTP fakes intercept both.
 
 ## Support us
 

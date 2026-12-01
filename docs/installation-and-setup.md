@@ -6,15 +6,23 @@ weight: 3
 ## Install the crate
 
 - Requires Rust 1.99 or newer, Tokio, and `laravel-rust =0.1.0`.
-- Install version 0.1.0 from crates.io.
+- Install version 0.1.1 from crates.io.
 - Framework default features are disabled. Enable any additional framework features in your application.
 
 ```toml
 [dependencies]
-spatie-laravel-analytics = "0.1.0"
+spatie-laravel-analytics = "0.1.1"
 laravel-rust = { version = "=0.1.0", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
+
+## Upgrade from 0.1.0
+
+Version 0.1.1 includes API changes despite its patch version:
+
+- Run all report requests inside a Laravel request, command or `app.scope(...)`, including clients constructed directly from credentials.
+- `Error::AuthenticationTransport` and `Error::Transport` now contain `laravel::http::client::Error`, not `reqwest::Error`. `Error::Clock` now contains `std::num::TryFromIntError`, not `SystemTimeError`. Update code that inspects these sources.
+- OAuth assertions use the application clock. Freeze or travel time only when the token endpoint is faked. Token renewal still uses monotonic elapsed time.
 
 ## Give the service account access
 
@@ -72,13 +80,17 @@ app.scope(async || {
 - Direct file and JSON constructors validate credentials without network access. They do not attach a cache from config; use `with_cache` explicitly.
 - No constructor searches gcloud credentials or the metadata service.
 
+All report requests require an active Laravel application scope, including clients constructed from a file or JSON. Use a request or command's existing scope, or wrap the operation in `app.scope(async || { ... }).await`. Construction alone does not require a scope.
+
 ## HTTP and authentication
 
 - Defaults are Google's GA4 v1beta endpoint, a 30-second request timeout, and 10,000 rows per page.
 - `Config::page_size` accepts 1 through 250,000. `Config::timeout` requires a positive duration. Waiting for another task's token exchange is outside that timeout.
 - `Config::endpoint` accepts a trusted HTTPS origin or loopback HTTP origin for fixtures, without credentials, paths, queries, or fragments.
 - Treat the credential JSON's `token_uri` as trusted configuration: it receives the signed assertion. HTTPS is required except for loopback fixtures. Neither HTTP transport follows redirects.
-- Authentication requests only `https://www.googleapis.com/auth/analytics.readonly`. Keep the system clock synchronized and disable credential/body tracing in HTTP middleware.
+- OAuth and report requests share a dedicated native HTTP client with Laravel's redacted logging, tracing and `client::fake()` support. Application-wide HTTP client hooks do not change this dedicated client's policies.
+- Authentication requests only `https://www.googleapis.com/auth/analytics.readonly`. Signed assertions use `laravel::now()`; tests can freeze or travel the application clock. Keep the system clock synchronized in production and never freeze it while contacting the real token endpoint.
+- OAuth request and response bodies contain credentials. Do not log those bodies in application middleware.
 - Clones share the HTTP pool and token cache. Concurrent reports serialize token exchanges; tokens renew within 20 seconds of expiry. Separately constructed clients have separate token caches.
 - Authentication and report failures propagate. No request retries automatically; the application chooses its backoff policy.
 
@@ -88,5 +100,5 @@ app.scope(async || {
 - Use cache repositories inside an application scope, request, or command. The framework panics outside its application context.
 - Keys separate service accounts, token and report origins, properties, result types, query options, dates, limits, and offsets.
 - Successful empty reports are cached. Errors and partially fetched reports are not. Cache errors propagate.
-- The memory store is process-local. Configure a shared store for multi-process deployments. Cache expiry uses the framework clock; OAuth expiry uses real time.
+- The memory store is process-local. Configure a shared store for multi-process deployments. Cache expiry uses the framework clock; token reuse/renewal uses monotonic elapsed time and is unaffected by time travel.
 - Applications own stale-on-error and refresh coordination policies.

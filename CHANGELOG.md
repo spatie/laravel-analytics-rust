@@ -2,7 +2,14 @@
 
 All notable changes to `spatie-laravel-analytics` will be documented in this file.
 
-## Unreleased
+## 0.1.1 - 2026-12-01
+
+- Use a dedicated Laravel HTTP client for OAuth and reports, supporting native fakes, redacted logging and tracing without redirects or retries.
+- Sign OAuth assertions using the application clock while retaining monotonic token renewal and existing report/cache behavior.
+- Report requests now require an application scope. Transport errors wrap `laravel::http::client::Error`; `Error::Clock` wraps `TryFromIntError` for dates before the Unix epoch.
+- Add frozen-clock, native HTTP fake, redirect and failure regression coverage.
+
+## 0.1.0
 
 - Add an opt-in package-tools provider with environment-backed config and lazy client resolution.
 - Add fluent query options while retaining direct field access.

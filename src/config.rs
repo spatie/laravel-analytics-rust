@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use laravel::http::client::reqwest;
+
 use crate::{ConfigurationError, Error};
 
 /// Application analytics settings, discoverable as a native typed config section.

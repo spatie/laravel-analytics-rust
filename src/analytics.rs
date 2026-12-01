@@ -1,6 +1,7 @@
 use std::{fmt, path::Path, sync::Arc, time::Duration};
 
 use laravel::cache::Repository;
+use laravel::http::client::{Client, reqwest};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::auth::ServiceAccount;
@@ -13,12 +14,12 @@ use crate::{
 };
 
 /// Shared GA4 authentication, HTTP pool, and optional native framework cache.
-/// Cache and storage operations require an active application scope.
+/// HTTP, cache and storage operations require an active application scope.
 #[derive(Clone)]
 pub struct Analytics {
     pub(crate) config: Config,
     pub(crate) auth: Arc<ServiceAccount>,
-    pub(crate) http: reqwest::Client,
+    pub(crate) http: Client,
     pub(crate) identity: String,
     pub(crate) cache: Option<(Repository, Duration)>,
 }
@@ -77,11 +78,13 @@ impl Analytics {
         config.validate()?;
         let auth = ServiceAccount::from_json(credentials)?;
         let identity = auth.cache_identity();
-        let http = reqwest::Client::builder()
+        let http = Client::new()
             .timeout(config.timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(Error::Transport)?;
+            .configure_transport(|transport| {
+                transport
+                    .redirect(reqwest::redirect::Policy::none())
+                    .retry(reqwest::retry::never())
+            });
         Ok(Self {
             config,
             auth: Arc::new(auth),
