@@ -1,6 +1,7 @@
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use laravel::http::client::{self, Client, reqwest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
@@ -56,7 +57,7 @@ impl ServiceAccount {
         format!("{}:{}", self.email, self.token_uri)
     }
 
-    pub async fn token(&self, http: &reqwest::Client) -> Result<String, Error> {
+    pub async fn token(&self, http: &Client) -> Result<String, Error> {
         let mut cached = self.token.lock().await;
         if let Some(token) = cached.as_ref().filter(|t| Instant::now() < t.renew_at) {
             return Ok(token.value.clone());
@@ -69,10 +70,7 @@ impl ServiceAccount {
             iat: u64,
             exp: u64,
         }
-        let iat = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(Error::Clock)?
-            .as_secs();
+        let iat = u64::try_from(laravel::now().timestamp().as_second()).map_err(Error::Clock)?;
         let mut header = Header::new(Algorithm::RS256);
         header.kid.clone_from(&self.key_id);
         let assertion = encode(
@@ -89,8 +87,8 @@ impl ServiceAccount {
         .map_err(Error::Credentials)?;
         let started = Instant::now();
         let response = http
-            .post(self.token_uri.clone())
-            .form(&[
+            .post(self.token_uri.as_str())
+            .form([
                 ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
                 ("assertion", assertion.as_str()),
             ])
@@ -98,9 +96,9 @@ impl ServiceAccount {
             .await
             .map_err(authentication_transport)?;
         let status = response.status();
-        let body = response.bytes().await.map_err(authentication_transport)?;
+        let body = response.bytes();
         if !status.is_success() {
-            let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let body: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
             return Err(Error::Authentication {
                 status: status.as_u16(),
                 code: body["error"].as_str().unwrap_or_default().into(),
@@ -117,7 +115,7 @@ impl ServiceAccount {
             token_type: String,
         }
         let token: TokenResponse =
-            serde_json::from_slice(&body).map_err(|_| Error::InvalidTokenResponse)?;
+            serde_json::from_slice(body).map_err(|_| Error::InvalidTokenResponse)?;
         if token.access_token.is_empty()
             || token.expires_in == 0
             || !token.token_type.eq_ignore_ascii_case("Bearer")
@@ -135,7 +133,7 @@ impl ServiceAccount {
     }
 }
 
-fn authentication_transport(error: reqwest::Error) -> Error {
+fn authentication_transport(error: client::Error) -> Error {
     if error.is_timeout() {
         Error::AuthenticationTimeout
     } else {

@@ -97,19 +97,19 @@ pub enum Error {
     },
     /// Connection, TLS or response-body failure during authentication.
     #[error("analytics authentication transport failed")]
-    AuthenticationTransport(#[source] reqwest::Error),
+    AuthenticationTransport(#[source] laravel::http::client::Error),
     /// The token endpoint returned an unusable success response.
     #[error("invalid analytics token response")]
     InvalidTokenResponse,
     /// The token exchange exceeded the configured timeout.
     #[error("analytics authentication timed out")]
     AuthenticationTimeout,
-    /// The system clock cannot timestamp a service-account assertion.
+    /// The application clock cannot timestamp a service-account assertion.
     #[error("system clock is before Unix epoch")]
-    Clock(#[source] std::time::SystemTimeError),
+    Clock(#[source] std::num::TryFromIntError),
     /// DNS, TLS, connection, timeout, or response-body read failure.
     #[error("analytics HTTP transport failed")]
-    Transport(#[source] reqwest::Error),
+    Transport(#[source] laravel::http::client::Error),
     /// Google rejected the report. Retry policy belongs to the caller.
     #[error("analytics API returned HTTP {status} ({code}): {message}")]
     Api {

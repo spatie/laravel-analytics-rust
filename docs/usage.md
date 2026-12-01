@@ -116,6 +116,7 @@ let rows = analytics.get_realtime(MinuteRange::create(29, 0)?, &query).await?;
 - Report methods return `Result<_, Error>`. No failure becomes an empty report.
 - Match `Error::Configuration(ConfigurationError::...)` for invalid settings and `Error::InvalidReport(ReportError::...)` for malformed report data.
 - API errors retain HTTP status, Google's status/message, and numeric Retry-After seconds. Authentication, transport, JSON, clock, credential, storage, and cache failures have separate variants.
+- `Error::Transport` and `Error::AuthenticationTransport` retain native HTTP errors. `Error::AuthenticationTimeout` identifies a token-exchange timeout, and `Error::Clock` rejects assertion timestamps before the Unix epoch.
 - Missing files and invalid keys fail construction or first provider resolution. Missing Google permissions fail the report request.
 - Applications choose whether to retry, serve stale data, or log a failure.
 

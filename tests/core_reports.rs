@@ -74,7 +74,7 @@ async fn report(
         }))).expect(1).up_to_n_times(1).mount(server).await;
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn fetches_visitors_and_page_views_by_title() {
     let (server, analytics) = fixture().await;
     report(
@@ -100,7 +100,7 @@ async fn fetches_visitors_and_page_views_by_title() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn fetches_visitors_and_page_views_by_title_and_date() {
     let (server, analytics) = fixture().await;
     report(
@@ -127,7 +127,7 @@ async fn fetches_visitors_and_page_views_by_title_and_date() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn fetches_top_browsers() {
     let (server, analytics) = fixture().await;
     report(&server, &["browser"], &["screenPageViews"], &["Browser 1"], &["100"],
@@ -139,7 +139,7 @@ async fn fetches_top_browsers() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn fetches_top_operating_systems() {
     let (server, analytics) = fixture().await;
     report(&server, &["operatingSystem"], &["screenPageViews"], &["Linux"], &["90"],
@@ -154,7 +154,7 @@ async fn fetches_top_operating_systems() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn fetches_user_types() {
     let (server, analytics) = fixture().await;
     report(
@@ -173,7 +173,7 @@ async fn fetches_user_types() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn custom_queries_forward_filters_sorting_and_cast_known_columns() {
     let (server, analytics) = fixture().await;
     let query = Query::new(
@@ -235,7 +235,7 @@ async fn custom_queries_forward_filters_sorting_and_cast_known_columns() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn realtime_sends_minute_ranges_and_never_paginates() {
     let (server, analytics) = fixture().await;
     let mut query = Query::new(["activeUsers"], ["country"]);
@@ -268,6 +268,7 @@ async fn realtime_sends_minute_ranges_and_never_paginates() {
 
 fn application() -> laravel::Application {
     laravel::Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
             providers.add(spatie_analytics::service_provider());
         })
@@ -411,7 +412,7 @@ fn native_env_defaults_and_validation() {
     assert!(env.validate().is_err());
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn property_override_changes_report_destination_and_preserves_original_on_error() {
     let (server, mut analytics) = fixture().await;
     analytics.set_property_id("7654321").unwrap();
@@ -520,7 +521,7 @@ async fn zero_cache_lifetime_does_not_resolve_a_cache_store(_app: laravel::Appli
     }
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn invalid_queries_return_typed_errors_before_contacting_google() {
     let (server, analytics) = fixture().await;
     for (query, expected) in [

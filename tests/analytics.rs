@@ -3,6 +3,7 @@
 use std::{collections::HashMap, time::Duration};
 
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
+use laravel::http::client::{self, reqwest};
 use serde_json::{Value, json};
 use spatie_analytics::{Analytics, Config, ConfigurationError, Date, Error, Period, ReportError};
 use wiremock::{
@@ -13,6 +14,12 @@ use wiremock::{
 const TEST_KEY: &str = include_str!("fixtures/service-account-test.pem");
 const TEST_PUBLIC_KEY: &[u8] = include_bytes!("fixtures/service-account-test.pub.pem");
 const REPORT_PATH: &str = "/v1beta/properties/123456:runReport";
+
+fn application() -> laravel::Application {
+    laravel::Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .create()
+}
 
 fn credentials(server: &MockServer) -> String {
     json!({
@@ -70,7 +77,168 @@ fn response(
     })
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
+async fn native_http_fakes_oauth_and_reports_with_frozen_claims_and_cache(
+    app: laravel::Application,
+) {
+    use laravel::time::ToSpan;
+
+    app.travel_to(
+        "2000-01-01T00:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    app.freeze_time();
+    let server = MockServer::start().await;
+    let audience = format!("{}/token", server.uri());
+    let http = client::fake()
+        .with(&audience.clone(), move |request: &client::Request| {
+            assert_eq!(
+                request.data()["grant_type"],
+                "urn:ietf:params:oauth:grant-type:jwt-bearer"
+            );
+            let mut validation = Validation::new(Algorithm::RS256);
+            validation.validate_exp = false;
+            validation.set_audience(&[&audience]);
+            validation.set_issuer(&["analytics-fixture@example.invalid"]);
+            let claims = decode::<Value>(
+                request.data()["assertion"].as_str().unwrap(),
+                &DecodingKey::from_rsa_pem(TEST_PUBLIC_KEY).unwrap(),
+                &validation,
+            )
+            .unwrap()
+            .claims;
+            assert_eq!(claims["iat"], 946_684_800_u64);
+            assert_eq!(claims["exp"], 946_688_400_u64);
+            assert_eq!(
+                claims["scope"],
+                "https://www.googleapis.com/auth/analytics.readonly"
+            );
+            json!({"access_token":"native-token","token_type":"Bearer","expires_in":3600})
+        })
+        .with(
+            &format!("{}{REPORT_PATH}", server.uri()),
+            response(
+                &[],
+                &["activeUsers", "screenPageViews"],
+                &[(&[], &["17", "93"])],
+                1,
+            ),
+        )
+        .prevent_stray_requests();
+    let analytics = Analytics::from_service_account_json(config(&server), &credentials(&server))
+        .unwrap()
+        .with_cache(
+            laravel::cache::store("memory").unwrap(),
+            Duration::from_secs(60),
+        );
+    for _ in 0..2 {
+        let totals = analytics.fetch_period_totals(period()).await.unwrap();
+        assert_eq!((totals.active_users, totals.screen_page_views), (17, 93));
+    }
+    http.assert_sent_count(2);
+    app.travel(1.day());
+    assert_eq!(
+        analytics
+            .fetch_period_totals(period())
+            .await
+            .unwrap()
+            .screen_page_views,
+        93
+    );
+    http.assert_sent_count(3);
+    http.assert_sent(|request| {
+        request.url().ends_with(REPORT_PATH)
+            && request.has_header("authorization", "Bearer native-token")
+    });
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[laravel::test(app = application)]
+async fn native_http_preserves_oauth_failures_and_report_errors_without_retries() {
+    let server = MockServer::start().await;
+    for status in [302, 400, 429, 503] {
+        let http = client::fake()
+            .with(
+                "*/token",
+                client::response()
+                    .status(status)
+                    .header("location", "https://spatie.be/must-not-follow")
+                    .json(json!({"error":"invalid_grant","error_description":"denied"})),
+            )
+            .prevent_stray_requests();
+        let analytics =
+            Analytics::from_service_account_json(config(&server), &credentials(&server)).unwrap();
+        assert!(matches!(analytics.fetch_period_totals(period()).await,
+            Err(Error::Authentication {status: actual, code, message})
+            if actual == status && code == "invalid_grant" && message == "denied"));
+        http.assert_sent_count(1);
+    }
+    for status in [307, 401, 403, 429, 503] {
+        let http = client::fake()
+            .with(
+                "*/token",
+                json!({"access_token":"native-token","token_type":"Bearer","expires_in":3600}),
+            )
+            .with(
+                "*:runReport",
+                client::response()
+                    .status(status)
+                    .header("retry-after", "17")
+                    .header("location", "https://spatie.be/must-not-follow")
+                    .json(json!({"error":{"status":"DENIED","message":"report denied"}})),
+            )
+            .prevent_stray_requests();
+        let analytics =
+            Analytics::from_service_account_json(config(&server), &credentials(&server)).unwrap();
+        assert!(matches!(analytics.fetch_period_totals(period()).await,
+            Err(Error::Api {status: actual, code, message, retry_after})
+            if actual == status && code == "DENIED" && message == "report denied"
+                && retry_after == Some(Duration::from_secs(17))));
+        http.assert_sent_count(2);
+    }
+    let http = client::fake()
+        .with("*/token", client::failed_connection())
+        .prevent_stray_requests();
+    let analytics =
+        Analytics::from_service_account_json(config(&server), &credentials(&server)).unwrap();
+    assert!(matches!(
+        analytics.fetch_period_totals(period()).await,
+        Err(Error::AuthenticationTransport(_))
+    ));
+    http.assert_sent_count(1);
+}
+
+#[laravel::test(app = application)]
+async fn neither_live_oauth_nor_report_redirects_are_followed() {
+    let server = MockServer::start().await;
+    let target = MockServer::start().await;
+    let oauth = Mock::given(path("/token"))
+        .respond_with(ResponseTemplate::new(307).insert_header("location", target.uri()))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    let analytics =
+        Analytics::from_service_account_json(config(&server), &credentials(&server)).unwrap();
+    assert!(matches!(
+        analytics.fetch_period_totals(period()).await,
+        Err(Error::Authentication { status: 307, .. })
+    ));
+    drop(oauth);
+    token_server(&server, 3600, 1).await;
+    Mock::given(path(REPORT_PATH))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", target.uri()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert!(matches!(
+        analytics.fetch_period_totals(period()).await,
+        Err(Error::Api { status: 302, .. })
+    ));
+    assert!(target.received_requests().await.unwrap().is_empty());
+}
+
+#[laravel::test(app = application)]
 async fn signs_service_account_assertion_decodes_reports_and_reuses_token() {
     let server = MockServer::start().await;
     token_server(&server, 3600, 1).await;
@@ -123,7 +291,7 @@ async fn signs_service_account_assertion_decodes_reports_and_reuses_token() {
     assert!(!format!("{analytics:?}").contains("synthetic-bearer"));
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn follows_short_pages_using_returned_count_and_honors_offset_and_maximum() {
     let server = MockServer::start().await;
     token_server(&server, 3600, 1).await;
@@ -187,7 +355,7 @@ async fn follows_short_pages_using_returned_count_and_honors_offset_and_maximum(
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn decodes_referrers_and_countries_and_empty_reports() {
     let server = MockServer::start().await;
     token_server(&server, 3600, 1).await;
@@ -257,7 +425,7 @@ async fn decodes_referrers_and_countries_and_empty_reports() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn refreshes_expiring_tokens() {
     let server = MockServer::start().await;
     token_server(&server, 1, 2).await;
@@ -285,7 +453,7 @@ async fn refreshes_expiring_tokens() {
     }
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn propagates_authentication_failure_without_report_request() {
     let server = MockServer::start().await;
     Mock::given(path("/token"))
@@ -315,7 +483,7 @@ async fn propagates_authentication_failure_without_report_request() {
     }
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn preserves_google_status_and_retry_after_without_automatic_retries() {
     let server = MockServer::start().await;
     token_server(&server, 3600, 1).await;
@@ -352,7 +520,7 @@ async fn preserves_google_status_and_retry_after_without_automatic_retries() {
     }
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn rejects_malformed_json_columns_values_and_pagination() {
     let server = MockServer::start().await;
     token_server(&server, 3600, 1).await;
@@ -433,7 +601,7 @@ async fn rejects_malformed_json_columns_values_and_pagination() {
     ));
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn enforces_authentication_and_report_timeouts() {
     let server = MockServer::start().await;
     let timeout = Duration::from_millis(200);
@@ -591,7 +759,7 @@ async fn framework_cache_does_not_store_report_errors() {
     .await;
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn concurrent_reports_share_a_single_token_exchange() {
     let server = MockServer::start().await;
     token_server(&server, 3600, 1).await;
@@ -624,7 +792,7 @@ async fn concurrent_reports_share_a_single_token_exchange() {
     );
 }
 
-#[tokio::test]
+#[laravel::test(app = application)]
 async fn rejects_unusable_token_responses_without_issuing_reports() {
     let server = MockServer::start().await;
     let analytics =

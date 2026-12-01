@@ -5,7 +5,7 @@ weight: 1
 
 - Retrieve Google Analytics data using the GA4 Data API, with typed counts and dates.
 - Authenticate with an explicit service account, never a developer's local Google login.
-- Register with package-tools or construct a client directly. Google calls are covered by local HTTP fakes.
+- Register with package-tools or construct a client directly. Run reports inside a Laravel application scope; native HTTP fakes intercept both OAuth and report requests.
 
 ```rust
 # fn main() -> Result<(), spatie_analytics::Error> {
