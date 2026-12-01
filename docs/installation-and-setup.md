@@ -6,12 +6,12 @@ weight: 3
 ## Install the crate
 
 - Requires Rust 1.99 or newer, Tokio, and `laravel-rust =0.1.0`.
-- Install version 0.1.1 from crates.io.
+- Install version 0.1.2 from crates.io.
 - Framework default features are disabled. Enable any additional framework features in your application.
 
 ```toml
 [dependencies]
-spatie-laravel-analytics = "0.1.1"
+spatie-laravel-analytics = "0.1.2"
 laravel-rust = { version = "=0.1.0", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -36,6 +36,23 @@ Version 0.1.1 includes API changes despite its patch version:
 - Add `service_provider()` to load environment-backed configuration and register a lazy `Analytics` singleton using package-tools.
 - Registration and boot do not read credentials or contact Google. The first resolution reads the configured storage disk; the first report exchanges a token.
 - Application configuration and service bindings override the provider's defaults.
+
+Registration belongs in the consuming application's `src/app.rs`. Adding the Cargo dependency alone does not register the provider. Package config runs before application config; service factories use the final settings. Change individual fields without replacing the rest of the section:
+
+```rust
+use spatie_analytics::{Config, service_provider};
+
+let app = laravel::Application::configure()
+    .with_config(|config, _| {
+        config.section_mut::<Config>().cache_lifetime_in_minutes = 60;
+    })
+    .with_providers(|providers| { providers.add(service_provider()); })
+    .create();
+# assert_eq!(app.config().section::<Config>().cache_lifetime_in_minutes, 60);
+# assert_eq!(app.config().section::<Config>().credentials_disk, "local");
+```
+
+Application callbacks run after providers regardless of their position in the builder chain. To replace the client entirely, register your own `Analytics` instance or singleton in `with_services`. The provider's credential-loading factory will not run for a replacement binding. The package does not register models, queue jobs, routes or middleware.
 
 ```rust
 # #[tokio::main]

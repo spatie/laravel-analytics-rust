@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-analytics` will be documented in this file.
 
+## 0.1.2 - 2026-12-01
+
+- Preserve native testing defaults when setting fixture environment variables, and verify host-route injection of an application replacement without loading package credentials.
+- Document explicit provider registration, individual config overrides and application binding precedence in the README and v1 guides. Production APIs and behavior are unchanged.
+
 ## 0.1.1 - 2026-12-01
 
 - Use a dedicated Laravel HTTP client for OAuth and reports, supporting native fakes, redacted logging and tracing without redirects or retries.

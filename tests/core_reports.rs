@@ -272,13 +272,13 @@ fn application() -> laravel::Application {
         .with_providers(|providers| {
             providers.add(spatie_analytics::service_provider());
         })
-        .replace_env(laravel::config::Env::from_iter([
+        .with_envs([
             ("ANALYTICS_PROPERTY_ID", "1234567"),
             ("ANALYTICS_CREDENTIALS_DISK", "analytics-secrets"),
             ("ANALYTICS_CREDENTIALS_PATH", "private/key.json"),
             ("ANALYTICS_CACHE_STORE", "memory"),
             ("ANALYTICS_CACHE_LIFETIME_IN_MINUTES", "1"),
-        ]))
+        ])
         .with_config(|config, _| {
             config.filesystems.add_disk(
                 "analytics-secrets",
@@ -443,10 +443,8 @@ async fn provider_defers_credentials_and_shares_a_client_with_application_overri
         .endpoint(&server.uri())
         .unwrap();
     let app = laravel::Application::configure()
-        .replace_env(laravel::config::Env::from_iter([(
-            "ANALYTICS_PROPERTY_ID",
-            "999",
-        )]))
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([("ANALYTICS_PROPERTY_ID", "999")])
         .with_providers(|providers| {
             providers.add(spatie_analytics::service_provider());
         })
@@ -481,6 +479,39 @@ async fn provider_defers_credentials_and_shares_a_client_with_application_overri
         assert_eq!((totals.active_users, totals.screen_page_views), (7, 19));
     })
     .await;
+}
+
+#[laravel::test]
+async fn host_route_injects_the_application_binding_instead_of_loading_package_credentials() {
+    use laravel::{container::Inject, testing::prelude::*};
+
+    let (server, analytics) = fixture().await;
+    let app = laravel::Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_services(move |services| {
+            services.instance(analytics);
+        })
+        .with_providers(|providers| {
+            providers.add(spatie_analytics::service_provider());
+        })
+        .with_config(|config, _| {
+            config.section_mut::<Config>().property_id = "invalid-package-default".into();
+        })
+        .with_routing(|routing, _| {
+            routing.api(|route| {
+                route.get(
+                    "/analytics-property",
+                    async |analytics: Inject<Analytics>| analytics.property_id().to_owned(),
+                );
+            });
+        })
+        .create();
+
+    app.get("/api/analytics-property")
+        .await
+        .assert_ok()
+        .assert_see("1234567");
+    assert!(server.received_requests().await.unwrap().is_empty());
 }
 
 #[laravel::test(app = application)]

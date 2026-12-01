@@ -90,6 +90,9 @@ Freeze time only with a fake token endpoint. OAuth assertions use the applicatio
 - Framework tests boot `laravel-rust =0.1.0` and exercise container resolution, memory-cache hits, expiry, and error recovery.
 - `tests/core_reports.rs` covers named reports, fluent custom queries, filters and ordering, realtime fields, and property switching. Native `storage::fake`, cache, and clock helpers replace external resources.
 - Provider tests cover lazy credential loading, shared client resolution, environment settings, and application overrides. Disabled-cache tests verify that zero lifetime never resolves a store.
+- Build each test application with `Application::configure().for_testing(env!("CARGO_MANIFEST_DIR"))` before registering the provider. Do not share a booted application between tests. `for_testing` supplies the testing environment, a fresh encryption key and in-memory defaults for unset services.
+- Add fixture settings with `with_env` or `with_envs`. Calling `replace_env` after `for_testing` discards the testing environment and its generated defaults.
+- A host API route injects an application-bound `Analytics` while package configuration is deliberately invalid. This checks that `with_services` overrides the package factory even when the callback appears before `with_providers`, without reading credentials or making HTTP requests.
 - The generated PEM fixtures have never been registered with Google. All tests run without Google credentials or requests to Google.
 
 ## Credentialed validation
