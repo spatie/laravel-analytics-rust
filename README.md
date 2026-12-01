@@ -41,6 +41,22 @@ You can install the package with Cargo:
 cargo add spatie-laravel-analytics
 ```
 
+Register the provider in your application's `src/app.rs`; adding the crate alone does not register its services:
+
+```rust
+use spatie_analytics::{Config, service_provider};
+
+let app = laravel::Application::configure()
+    .with_providers(|providers| { providers.add(service_provider()); })
+    .with_config(|config, _| {
+        config.section_mut::<Config>().cache_lifetime_in_minutes = 60;
+    })
+    .create();
+# assert_eq!(app.config().section::<Config>().cache_lifetime_in_minutes, 60);
+```
+
+Set `ANALYTICS_PROPERTY_ID` and store your service-account JSON on the configured private disk. The provider loads credentials only when resolving `Analytics`, not during boot. Application config and `with_services` bindings take precedence over package defaults. See the installation guide for storage and credential settings.
+
 ## Testing
 
 ```sh
