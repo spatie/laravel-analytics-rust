@@ -37,7 +37,20 @@ jobs:
       - run: cargo test --locked --all-targets --all-features
       - run: cargo test --locked --doc --all-features
       - run: cargo doc --locked --no-deps --all-features
-      - run: cargo package --locked --allow-dirty
+      # Preserve Git dependencies: Cargo's registry archives strip their source URLs.
+      - name: Verify source distribution
+        shell: bash
+        run: |
+          export CARGO_TARGET_DIR="$PWD/target"
+          destination="$RUNNER_TEMP/analytics-source"
+          mkdir -p "$destination"
+          cargo package --locked --allow-dirty --list | while IFS= read -r file; do
+            case "$file" in .cargo_vcs_info.json|Cargo.toml.orig) continue ;; esac
+            mkdir -p "$destination/$(dirname "$file")"
+            cp "$file" "$destination/$file"
+          done
+          cargo test --locked --manifest-path "$destination/Cargo.toml" --all-targets --all-features
+          cargo test --locked --manifest-path "$destination/Cargo.toml" --doc --all-features
 
   msrv:
     name: MSRV / 1.99.0

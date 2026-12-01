@@ -3,7 +3,9 @@ title: Introduction
 weight: 1
 ---
 
-Retrieve Google Analytics data in Rust using the GA4 Data API. Reports have typed counts and dates. Authentication uses an explicit service account, never a developer's local Google login.
+- Retrieve Google Analytics data using the GA4 Data API, with typed counts and dates.
+- Authenticate with an explicit service account, never a developer's local Google login.
+- Register with package-tools or construct a client directly. Google calls are covered by local HTTP fakes.
 
 ```rust
 # fn main() -> Result<(), spatie_analytics::Error> {

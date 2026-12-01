@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::query::Range;
 use crate::report::{Response, Row};
-use crate::{Analytics, Error, Query};
+use crate::{Analytics, ConfigurationError, Error, Query, ReportError};
 
 impl Analytics {
     pub(crate) async fn fetch_request<T: Serialize + DeserializeOwned>(
@@ -45,7 +45,7 @@ impl Analytics {
                 "v1beta/properties/{}:{operation}",
                 self.config.property_id
             ))
-            .map_err(|_| Error::Configuration("invalid report endpoint".into()))?;
+            .map_err(|_| ConfigurationError::Endpoint)?;
         let mut result = Vec::new();
         let mut next_offset = query.offset;
         loop {
@@ -59,36 +59,7 @@ impl Analytics {
                 request["offset"] = json!(next_offset.to_string());
             }
             request["limit"] = json!(limit.to_string());
-            let token = self.auth.token(&self.http).await?;
-            let response = self
-                .http
-                .post(url.clone())
-                .bearer_auth(&token)
-                .json(&request)
-                .send()
-                .await
-                .map_err(Error::Transport)?;
-            let status = response.status();
-            let retry_after = response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse().ok())
-                .map(Duration::from_secs);
-            let body = response.bytes().await.map_err(Error::Transport)?;
-            if !status.is_success() {
-                let error: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
-                return Err(Error::Api {
-                    status: status.as_u16(),
-                    code: error["error"]["status"].as_str().unwrap_or_default().into(),
-                    message: error["error"]["message"]
-                        .as_str()
-                        .unwrap_or("non-JSON or unrecognized API error")
-                        .into(),
-                    retry_after,
-                });
-            }
-            let page: Response = serde_json::from_slice(&body)?;
+            let page = self.request_page(&url, &request).await?;
             if page
                 .dimension_headers
                 .iter()
@@ -106,14 +77,10 @@ impl Analytics {
                 || page.rows.len() > limit as usize
                 || (!page.rows.is_empty() && next_offset + page.rows.len() as u64 > page.row_count)
             {
-                return Err(Error::InvalidReport(
-                    "columns, row sizes, or rowCount do not match the request".into(),
-                ));
+                return Err(ReportError::Shape.into());
             }
             if page.rows.is_empty() && next_offset < page.row_count {
-                return Err(Error::InvalidReport(
-                    "pagination made no progress before rowCount".into(),
-                ));
+                return Err(ReportError::Pagination.into());
             }
             next_offset += page.rows.len() as u64;
             for row in page.rows {
@@ -130,5 +97,42 @@ impl Analytics {
             cache.put(&key, &result, *ttl).await.map_err(Error::Cache)?;
         }
         Ok(result)
+    }
+
+    async fn request_page(
+        &self,
+        url: &reqwest::Url,
+        request: &serde_json::Value,
+    ) -> Result<Response, Error> {
+        let token = self.auth.token(&self.http).await?;
+        let response = self
+            .http
+            .post(url.clone())
+            .bearer_auth(&token)
+            .json(request)
+            .send()
+            .await
+            .map_err(Error::Transport)?;
+        let status = response.status();
+        let retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse().ok())
+            .map(Duration::from_secs);
+        let body = response.bytes().await.map_err(Error::Transport)?;
+        if !status.is_success() {
+            let error: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            return Err(Error::Api {
+                status: status.as_u16(),
+                code: error["error"]["status"].as_str().unwrap_or_default().into(),
+                message: error["error"]["message"]
+                    .as_str()
+                    .unwrap_or("non-JSON or unrecognized API error")
+                    .into(),
+                retry_after,
+            });
+        }
+        Ok(serde_json::from_slice(&body)?)
     }
 }

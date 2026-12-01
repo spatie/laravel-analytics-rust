@@ -3,11 +3,11 @@
 [![Tests](https://img.shields.io/github/actions/workflow/status/spatie/laravel-analytics-rust/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/laravel-analytics-rust/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/spatie/laravel-analytics-rust/blob/main/LICENSE.md)
 
-Fetch GA4 visitors and pageviews by page or date, period totals, most visited pages, referrers, browsers, countries, operating systems, and user types. Custom queries support filters and sorting. Realtime reports use explicit minute ranges. Service-account authentication requests only read access and reuses tokens until renewal.
-
-Use native typed configuration, storage disks for credentials, and optional cache repositories. Credentials and service registration stay application-owned.
-
-This crate is not published to crates.io. Install it from a checkout or a pinned Git revision.
+- Fetch GA4 visitors and pageviews by page or date, period totals, most visited pages, referrers, browsers, countries, operating systems, and user types.
+- Build custom queries with filters and sorting. Select realtime reports with explicit minute ranges.
+- Use a read-only service account, native typed configuration, private credential storage, and optional framework caching.
+- Register the lazy client with the package-tools `service_provider()`, or construct it directly.
+- Install from a checkout or pinned Git revision. This crate is not published to crates.io.
 
 ## Support us
 
@@ -19,7 +19,8 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a local checkout:
+- Requires Rust 1.99 or newer and `laravel-rust =0.1.0`.
+- Use a local checkout:
 
 ```toml
 [dependencies]
@@ -46,7 +47,20 @@ let pages = analytics
 # }
 ```
 
-`Period::days(30, today)` includes 31 calendar dates. Daily users are not additive across dates; use `fetch_period_totals` for distinct active users over a whole period. Errors remain errors, not empty reports.
+- `Period::days(30, today)` includes 31 calendar dates.
+- Use `fetch_period_totals` for distinct active users over the whole period. Daily users are not additive across dates.
+- Errors remain errors, not empty reports. Validation failures have typed `ConfigurationError` and `ReportError` variants.
+
+Build a custom query without credentials:
+
+```rust
+use spatie_analytics::{OrderBy, Query};
+
+let query = Query::new(["activeUsers"], ["country"])
+    .max_results(20)
+    .order_by(OrderBy::metric("activeUsers", true));
+# assert_eq!(query.max_results, 20);
+```
 
 See [setup](docs/installation-and-setup.md) for Google access requirements and [usage](docs/usage.md) for caching and report types.
 

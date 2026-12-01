@@ -3,9 +3,11 @@ title: Installation
 weight: 3
 ---
 
-Requires Rust 1.99 or newer, Tokio, HTTPS access to Google's OAuth and Analytics Data API endpoints, and the real `laravel-rust =0.1.0` framework. No replacement framework is bundled. The default framework features are disabled; the application enables any additional features it needs.
+## Install the crate
 
-Use a path dependency from a local checkout, or a Git dependency pinned to a reviewed revision. This crate is not published to crates.io.
+- Requires Rust 1.99 or newer, Tokio, and `laravel-rust =0.1.0`.
+- Install from a local checkout or a Git dependency pinned to a reviewed revision. This crate is not published to crates.io.
+- Framework default features are disabled. Enable any additional framework features in your application.
 
 ```toml
 [dependencies]
@@ -14,56 +16,77 @@ laravel-rust = { version = "=0.1.0", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-## Google access
+## Give the service account access
 
-Enable the Google Analytics Data API in the service account's Google Cloud project. Create a service-account JSON key and grant its `client_email` at least Viewer access to the GA4 property. Use the numeric property ID, not a `G-...` measurement ID or a Universal Analytics view ID.
+1. Enable the Google Analytics Data API in the service account's Google Cloud project.
+2. Create a service-account JSON key. Grant its `client_email` at least Viewer access to the GA4 property.
+3. Use the numeric property ID, not a `G-...` measurement ID.
+4. Store the key on a private storage disk or secret mount, outside your repository and public assets.
 
-Keep the JSON file in a secret mount outside the repository. Pass its path to `Analytics::from_service_account_file`, or pass secret JSON to `from_service_account_json`. Both validate credentials before returning. They make no network request until the first report. Neither searches environment variables, gcloud credentials, nor the metadata service.
+## Register the package
 
-The account requests `https://www.googleapis.com/auth/analytics.readonly`. Keep the machine clock synchronized for signed assertions. Treat the JSON's `token_uri` as trusted configuration; it determines where the signed assertion is sent. HTTPS is required except for loopback HTTP fixture servers. Do not enable credential/body tracing in application HTTP middleware.
+- Add `service_provider()` to load environment-backed configuration and register a lazy `Analytics` singleton using package-tools.
+- Registration and boot do not read credentials or contact Google. The first resolution reads the configured storage disk; the first report exchanges a token.
+- Application configuration and service bindings override the provider's defaults.
 
-## HTTP and authentication
-
-`Config::new(property_id)` uses Google's GA4 v1beta endpoint, a 30-second timeout, and 10,000 rows per page. `page_size` accepts 1 through 250,000. `timeout` sets a positive timeout per report or OAuth HTTP request; waiting for another task's token exchange is not included. `endpoint` accepts a trusted HTTPS origin or loopback HTTP origin for fixtures; it does not accept credentials, paths, query strings, or fragments. Neither HTTP transport follows redirects.
-
-Cloned clients share the HTTP pool and the service-account token cache. A new client has its own token cache. `jsonwebtoken` signs RS256 assertions; the token cache renews within 20 seconds of expiry and serializes concurrent token exchanges. Authentication failures and timeouts propagate to the caller. Token and report requests are not automatically retried; callers can back off on quota or transient failures without hiding configuration and permission failures.
-
-The transport supports `runReport` and `runRealtimeReport`. It uses `jsonwebtoken` for RS256 signing and reqwest for OAuth and reports. No cryptographic signing implementation is maintained here.
-
-## Typed configuration and storage
-
-`Config` derives the framework's native `laravel::config::Section`. Its environment settings are:
-
-- `ANALYTICS_PROPERTY_ID`: numeric property ID. Required when constructing a client.
-- `ANALYTICS_CREDENTIALS_DISK`: a configured private storage disk. Defaults to `local`.
-- `ANALYTICS_CREDENTIALS_PATH`: disk-relative path. Defaults to `analytics/service-account-credentials.json`.
-- `ANALYTICS_CACHE_STORE`: optional named cache store. Unset means no report cache.
-- `ANALYTICS_CACHE_LIFETIME_IN_MINUTES`: successful report lifetime, default 1440 minutes. Zero disables caching.
-
-Load the package's config section in `with_config` using `Config::from_env`, or supply your own typed `Config` with `config.set(...)`. Neither operation loads credentials or makes network requests. Calling `Analytics::from_config` explicitly reads the selected storage disk and attaches the selected cache store. Do this inside an application scope, service factory, request, or command.
-
-```rust,no_run
-# async fn example() -> Result<(), Box<dyn std::error::Error>> {
-use spatie_analytics::{Analytics, Config};
+```rust
+# #[tokio::main]
+# async fn main() -> laravel::Result<()> {
+use spatie_analytics::{Config, service_provider};
 
 let app = laravel::Application::configure()
-    .with_config(|config, env| { config.set(Config::from_env(env)); })
+    .with_providers(|providers| { providers.add(service_provider()); })
     .create();
-app.boot().await.unwrap();
+app.boot().await?;
+# assert_eq!(app.config().section::<Config>().credentials_disk, "local");
+# Ok(())
+# }
+```
+
+- `ANALYTICS_PROPERTY_ID`: numeric property ID, required when constructing or resolving a client.
+- `ANALYTICS_CREDENTIALS_DISK`: private storage disk, default `local`.
+- `ANALYTICS_CREDENTIALS_PATH`: disk-relative path, default `analytics/service-account-credentials.json`.
+- `ANALYTICS_CACHE_STORE`: optional named cache store. Unset disables report caching.
+- `ANALYTICS_CACHE_LIFETIME_IN_MINUTES`: default 1440. Zero disables caching without resolving the cache store.
+
+Resolve inside an application scope, request, or command. This example compiles but needs a configured property and service-account file to execute:
+
+```rust,no_run
+# async fn example(app: &laravel::Application) -> laravel::Result<()> {
+use spatie_analytics::Analytics;
+
 app.scope(async || {
-    let config = app.config().section::<Config>().clone();
-    Analytics::from_config(config).await
+    let analytics = laravel::container::resolve::<Analytics>().await?;
+    assert!(!analytics.property_id().is_empty());
+    Ok::<_, laravel::Error>(())
 }).await?;
 # Ok(())
 # }
 ```
 
-Keep the selected disk private. Do not place service-account JSON on a public disk. Direct file and JSON constructors remain available for secret mounts and caller-supplied credentials. They do not read storage or attach a cache from config; use `with_cache` explicitly with those constructors.
+## Construct a client directly
 
-There is no automatic service provider, credential discovery, or package install command. The application chooses the client lifetime, disk and cache. Register a configured client with the native container when sharing it between handlers.
+- `Analytics::from_service_account_file(config, path)` reads a secret mount.
+- `Analytics::from_service_account_json(config, json)` accepts caller-supplied secret JSON.
+- `Analytics::from_config(config).await` reads framework storage and attaches the configured cache. It needs an application scope.
+- Direct file and JSON constructors validate credentials without network access. They do not attach a cache from config; use `with_cache` explicitly.
+- No constructor searches gcloud credentials or the metadata service.
+
+## HTTP and authentication
+
+- Defaults are Google's GA4 v1beta endpoint, a 30-second request timeout, and 10,000 rows per page.
+- `Config::page_size` accepts 1 through 250,000. `Config::timeout` requires a positive duration. Waiting for another task's token exchange is outside that timeout.
+- `Config::endpoint` accepts a trusted HTTPS origin or loopback HTTP origin for fixtures, without credentials, paths, queries, or fragments.
+- Treat the credential JSON's `token_uri` as trusted configuration: it receives the signed assertion. HTTPS is required except for loopback fixtures. Neither HTTP transport follows redirects.
+- Authentication requests only `https://www.googleapis.com/auth/analytics.readonly`. Keep the system clock synchronized and disable credential/body tracing in HTTP middleware.
+- Clones share the HTTP pool and token cache. Concurrent reports serialize token exchanges; tokens renew within 20 seconds of expiry. Separately constructed clients have separate token caches.
+- Authentication and report failures propagate. No request retries automatically; the application chooses its backoff policy.
 
 ## Framework cache
 
-Pass a real `laravel::cache::Repository` and a `std::time::Duration` to `with_cache`. Zero TTL disables caching. Caching is otherwise opt-in. Use repositories only within an application context, such as a request, command, or `Application::scope`; the framework panics when repositories are used outside that context.
-
-Report keys include service-account identity, token and report origins, property, report dimensions/metrics, dates, result limit, and offset. Successful empty reports are cached. Errors and partially fetched reports are not. Cache read/write errors propagate. There is no stale-on-error or single-flight policy in this package. Applications can retain a separate last-known-good popular-post list and coordinate refresh jobs if needed.
+- Pass a `laravel::cache::Repository` and `Duration` to `with_cache`. Zero disables caching.
+- Use cache repositories inside an application scope, request, or command. The framework panics outside its application context.
+- Keys separate service accounts, token and report origins, properties, result types, query options, dates, limits, and offsets.
+- Successful empty reports are cached. Errors and partially fetched reports are not. Cache errors propagate.
+- The memory store is process-local. Configure a shared store for multi-process deployments. Cache expiry uses the framework clock; OAuth expiry uses real time.
+- Applications own stale-on-error and refresh coordination policies.

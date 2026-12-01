@@ -1,10 +1,11 @@
 use std::time::Duration;
 
-use crate::Error;
+use crate::{ConfigurationError, Error};
 
 /// Application analytics settings, discoverable as a native typed config section.
 /// Credentials are loaded only when explicitly requested with `Analytics::from_config`.
 #[derive(Clone, Debug, laravel::config::Section)]
+#[must_use]
 pub struct Config {
     /// Numeric GA4 property ID, read from ANALYTICS_PROPERTY_ID.
     #[env("ANALYTICS_PROPERTY_ID")]
@@ -45,9 +46,7 @@ impl Config {
 
     pub(crate) fn validate(&self) -> Result<(), Error> {
         if self.property_id.is_empty() || !self.property_id.bytes().all(|c| c.is_ascii_digit()) {
-            return Err(Error::Configuration(
-                "property ID must contain only digits".into(),
-            ));
+            return Err(ConfigurationError::PropertyId.into());
         }
         Ok(())
     }
@@ -61,7 +60,7 @@ impl Config {
     /// Positive timeout per report or OAuth request.
     pub fn timeout(mut self, timeout: Duration) -> Result<Self, Error> {
         if timeout.is_zero() {
-            return Err(Error::Configuration("timeout must be positive".into()));
+            return Err(ConfigurationError::Timeout.into());
         }
         self.timeout = timeout;
         Ok(self)
@@ -70,7 +69,7 @@ impl Config {
     /// Maximum rows per request, from 1 through 250,000.
     pub fn page_size(mut self, size: u32) -> Result<Self, Error> {
         if !(1..=250_000).contains(&size) {
-            return Err(Error::Configuration("page size must be 1..=250000".into()));
+            return Err(ConfigurationError::PageSize.into());
         }
         self.page_size = size;
         Ok(self)
@@ -78,8 +77,7 @@ impl Config {
 }
 
 pub(crate) fn endpoint(value: &str) -> Result<reqwest::Url, Error> {
-    let url = reqwest::Url::parse(value)
-        .map_err(|_| Error::Configuration("invalid endpoint URL".into()))?;
+    let url = reqwest::Url::parse(value).map_err(|_| ConfigurationError::Endpoint)?;
     let loopback = url.host_str().is_some_and(|host| {
         host == "localhost"
             || host
@@ -94,9 +92,7 @@ pub(crate) fn endpoint(value: &str) -> Result<reqwest::Url, Error> {
         || url.fragment().is_some()
         || url.path() != "/"
     {
-        return Err(Error::Configuration(
-            "endpoint must be an HTTPS origin or loopback HTTP origin".into(),
-        ));
+        return Err(ConfigurationError::Endpoint.into());
     }
     Ok(url)
 }

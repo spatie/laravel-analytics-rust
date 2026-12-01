@@ -4,7 +4,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::{Error, config::endpoint};
+use crate::{ConfigurationError, Error, config::endpoint};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/analytics.readonly";
 
@@ -34,12 +34,10 @@ impl ServiceAccount {
         let credentials: Credentials =
             serde_json::from_str(json).map_err(Error::CredentialsJson)?;
         if credentials.r#type != "service_account" || credentials.client_email.is_empty() {
-            return Err(Error::Configuration(
-                "service_account credentials with client_email required".into(),
-            ));
+            return Err(ConfigurationError::ServiceAccount.into());
         }
         let token_uri = reqwest::Url::parse(&credentials.token_uri)
-            .map_err(|_| Error::Configuration("invalid token URI".into()))?;
+            .map_err(|_| ConfigurationError::TokenUri)?;
         let mut origin = token_uri.clone();
         origin.set_path("/");
         endpoint(origin.as_str())?;
@@ -73,7 +71,7 @@ impl ServiceAccount {
         }
         let iat = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_err(|_| Error::Configuration("system clock is before Unix epoch".into()))?
+            .map_err(Error::Clock)?
             .as_secs();
         let mut header = Header::new(Algorithm::RS256);
         header.kid.clone_from(&self.key_id);
