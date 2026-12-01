@@ -4,7 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde_json::{Value, json};
-use spatie_analytics::{Analytics, Config, Date, Error, Period};
+use spatie_analytics::{Analytics, Config, ConfigurationError, Date, Error, Period, ReportError};
 use wiremock::{
     Mock, MockServer, Request, ResponseTemplate,
     matchers::{body_partial_json, header, method, path},
@@ -419,7 +419,7 @@ async fn rejects_malformed_json_columns_values_and_pagination() {
         analytics
             .fetch_total_visitors_and_page_views(period(), 1, 0)
             .await,
-        Err(Error::InvalidReport(_))
+        Err(Error::InvalidReport(ReportError::Date))
     ));
     drop(mock);
     let _mock = Mock::given(path(REPORT_PATH))
@@ -474,7 +474,7 @@ async fn real_framework_container_cache_expiry_and_key_isolation() {
     let app = laravel::Application::configure()
         .for_testing(directory.path())
         .with_services(move |services| {
-            services.instance(analytics.clone());
+            services.instance(analytics);
         })
         .create();
     app.boot().await.unwrap();
@@ -755,7 +755,10 @@ async fn framework_cache_separates_properties_dates_offsets_and_origins() {
 #[test]
 fn rejects_invalid_configuration_credentials_and_file_paths() {
     for id in ["", "G-123", "../123", "12 34"] {
-        assert!(Config::new(id).is_err());
+        assert!(matches!(
+            Config::new(id),
+            Err(Error::Configuration(ConfigurationError::PropertyId))
+        ));
     }
     for url in [
         "http://example.com",
@@ -766,7 +769,10 @@ fn rejects_invalid_configuration_credentials_and_file_paths() {
         assert!(Config::new("123").unwrap().endpoint(url).is_err());
     }
     for size in [0, 250_001] {
-        assert!(Config::new("123").unwrap().page_size(size).is_err());
+        assert!(matches!(
+            Config::new("123").unwrap().page_size(size),
+            Err(Error::Configuration(ConfigurationError::PageSize))
+        ));
     }
     assert!(Config::new("123").unwrap().timeout(Duration::ZERO).is_err());
     assert!(matches!(

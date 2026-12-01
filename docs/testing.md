@@ -3,7 +3,7 @@ title: Testing
 weight: 5
 ---
 
-Run these checks from the package directory:
+- Run these checks from the package directory:
 
 ```sh
 cargo fmt --all -- --check
@@ -11,14 +11,16 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-targets --all-features
 cargo test --locked --doc --all-features
 cargo doc --locked --no-deps --all-features
-cargo package --locked --allow-dirty
+cargo package --locked --allow-dirty --list
 ```
 
-Set `RUSTDOCFLAGS` to `-D warnings` when running the documentation commands. In POSIX shells, prefix each command with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
+- CI sets both `RUSTFLAGS` and `RUSTDOCFLAGS` to `-D warnings`. Use the same values locally for warning-free compilation and rustdoc.
+- In POSIX shells, prefix commands with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
+- Clippy includes all default checks and selected pedantic checks for unnecessary clones, closure/method syntax, unused receivers, and ignored consuming builders.
+- `cargo package --list` checks the source file selection. CI copies those files to a clean directory and runs integration tests and doctests again, retaining the original Git dependency declarations. A registry archive cannot resolve the unpublished package-tools dependency because Cargo strips Git sources when preparing it. Nothing is published.
+- README.md and all Markdown guides participate in rustdoc tests. Hidden `# ` setup lines compile; runnable examples assert their results. Credential-dependent `no_run` examples compile without execution.
 
-README.md and all Markdown pages in docs/ participate in rustdoc tests. Setup lines prefixed with `# ` compile and execute but are hidden in rendered rustdoc. Assertions check the examples' results.
-
-Check the minimum supported Rust version:
+- Check the minimum supported Rust version:
 
 ```sh
 rustup toolchain install 1.99.0 --profile minimal
@@ -26,23 +28,24 @@ cargo +1.99.0 test --locked --all-targets --all-features
 cargo +1.99.0 test --locked --doc --all-features
 ```
 
-Check security advisories:
+- Check security advisories:
 
 ```sh
 cargo install cargo-audit --locked
 cargo audit
 ```
 
-CI runs stable checks on Linux, macOS and Windows, and the MSRV and audit checks on Linux. An audit requires access to the RustSec advisory database.
+- CI runs stable checks on Linux, macOS and Windows, and MSRV and audit checks on Linux. Auditing requires access to the RustSec advisory database.
 
 ## Local HTTP coverage
 
-`tests/analytics.rs` runs synthetic OAuth and GA4 endpoints on loopback. It verifies the RSA signature and JWT issuer, audience, scope and lifetime, bearer headers, token reuse/renewal, report bodies, typed results, pagination, malformed responses, API errors and timeouts. Framework tests boot the real `laravel-rust =0.1.0` application and exercise container resolution, memory-cache hits, expiry and error recovery. They do not emulate or replace the framework.
-
-`tests/core_reports.rs` covers the named report scenarios, custom query casting and ordering, filters, realtime request fields, and property switching. Its `#[laravel::test]` cases use native typed config, `storage::fake`, the memory cache and the framework clock. They check cache serialization, expiry, disabled caching and missing credentials.
-
-The PEM files in `tests/fixtures` are generated test keys, not Google credentials. They have never been registered with Google. All regular tests are credential-free and make no requests to Google. Documentation marked `no_run` compiles but does not execute credential-dependent operations.
+- `tests/analytics.rs` uses loopback OAuth and GA4 endpoints. It verifies signed JWT claims, bearer headers, token reuse/renewal, pagination, typed results, malformed responses, API errors, and timeouts.
+- Framework tests boot `laravel-rust =0.1.0` and exercise container resolution, memory-cache hits, expiry, and error recovery.
+- `tests/core_reports.rs` covers named reports, fluent custom queries, filters and ordering, realtime fields, and property switching. Native `storage::fake`, cache, and clock helpers replace external resources.
+- Provider tests cover lazy credential loading, shared client resolution, environment settings, and application overrides. Disabled-cache tests verify that zero lifetime never resolves a store.
+- The generated PEM fixtures have never been registered with Google. All tests run without Google credentials or requests to Google.
 
 ## Credentialed validation
 
-No live GA4 account has been tested. Local fixtures establish request/response and authentication protocol behavior, not whether a particular account has a valid key, an enabled Data API, property access, sufficient quota, or expected historical data. Credentialed validation requires separate authorization and an approved non-production property. Do not point these tests at a production analytics account.
+- No live GA4 account has been tested. Fixtures establish protocol behavior, not account permissions, quota, or historical data.
+- Credentialed validation requires separate authorization and an approved non-production property. Do not point these tests at production.

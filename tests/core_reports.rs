@@ -2,7 +2,8 @@
 
 use serde_json::{Value, json};
 use spatie_analytics::{
-    Analytics, Config, Date, Error, MinuteRange, OrderBy, Period, Query, ReportValue,
+    Analytics, Config, ConfigurationError, Date, Error, MinuteRange, OrderBy, Period, Query,
+    ReportValue,
 };
 use wiremock::{
     Mock, MockServer, Request, ResponseTemplate,
@@ -74,7 +75,7 @@ async fn report(
 }
 
 #[tokio::test]
-async fn visitors_group_by_title_and_date() {
+async fn fetches_visitors_and_page_views_by_title() {
     let (server, analytics) = fixture().await;
     report(
         &server,
@@ -83,15 +84,6 @@ async fn visitors_group_by_title_and_date() {
         &["Page title"],
         &["1", "2"],
         json!([]),
-    )
-    .await;
-    report(
-        &server,
-        &["pageTitle", "date"],
-        &["activeUsers", "screenPageViews"],
-        &["Other page", "20230101"],
-        &["7", "13"],
-        json!([{"dimension":{"dimensionName":"date"},"desc":false}]),
     )
     .await;
     let rows = analytics
@@ -106,6 +98,20 @@ async fn visitors_group_by_title_and_date() {
         ),
         ("Page title", 1, 2)
     );
+}
+
+#[tokio::test]
+async fn fetches_visitors_and_page_views_by_title_and_date() {
+    let (server, analytics) = fixture().await;
+    report(
+        &server,
+        &["pageTitle", "date"],
+        &["activeUsers", "screenPageViews"],
+        &["Other page", "20230101"],
+        &["7", "13"],
+        json!([{"dimension":{"dimensionName":"date"},"desc":false}]),
+    )
+    .await;
     let rows = analytics
         .fetch_visitors_and_page_views_by_date(period(), 10, 0)
         .await
@@ -122,12 +128,35 @@ async fn visitors_group_by_title_and_date() {
 }
 
 #[tokio::test]
-async fn browsers_operating_systems_and_user_types() {
+async fn fetches_top_browsers() {
     let (server, analytics) = fixture().await;
     report(&server, &["browser"], &["screenPageViews"], &["Browser 1"], &["100"],
         json!([{"metric":{"metricName":"screenPageViews"},"desc":true},{"dimension":{"dimensionName":"browser"},"desc":false}])).await;
+    let browsers = analytics.fetch_top_browsers(period(), 3, 0).await.unwrap();
+    assert_eq!(
+        (&*browsers[0].browser, browsers[0].screen_page_views),
+        ("Browser 1", 100)
+    );
+}
+
+#[tokio::test]
+async fn fetches_top_operating_systems() {
+    let (server, analytics) = fixture().await;
     report(&server, &["operatingSystem"], &["screenPageViews"], &["Linux"], &["90"],
         json!([{"metric":{"metricName":"screenPageViews"},"desc":true},{"dimension":{"dimensionName":"operatingSystem"},"desc":false}])).await;
+    let systems = analytics
+        .fetch_top_operating_systems(period(), 3, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        (&*systems[0].operating_system, systems[0].screen_page_views),
+        ("Linux", 90)
+    );
+}
+
+#[tokio::test]
+async fn fetches_user_types() {
+    let (server, analytics) = fixture().await;
     report(
         &server,
         &["newVsReturning"],
@@ -137,19 +166,6 @@ async fn browsers_operating_systems_and_user_types() {
         json!([]),
     )
     .await;
-    let browsers = analytics.fetch_top_browsers(period(), 3, 0).await.unwrap();
-    assert_eq!(
-        (&*browsers[0].browser, browsers[0].screen_page_views),
-        ("Browser 1", 100)
-    );
-    let systems = analytics
-        .fetch_top_operating_systems(period(), 3, 0)
-        .await
-        .unwrap();
-    assert_eq!(
-        (&*systems[0].operating_system, systems[0].screen_page_views),
-        ("Linux", 90)
-    );
     let types = analytics.fetch_user_types(period()).await.unwrap();
     assert_eq!(
         (&*types[0].new_vs_returning, types[0].active_users),
@@ -160,7 +176,7 @@ async fn browsers_operating_systems_and_user_types() {
 #[tokio::test]
 async fn custom_queries_forward_filters_sorting_and_cast_known_columns() {
     let (server, analytics) = fixture().await;
-    let mut query = Query::new(
+    let query = Query::new(
         [
             "activeUsers",
             "newUsers",
@@ -170,18 +186,16 @@ async fn custom_queries_forward_filters_sorting_and_cast_known_columns() {
             "engagementRate",
         ],
         ["date", "pageTitle"],
-    );
-    query.max_results = 1;
-    query.offset = 4;
-    query.keep_empty_rows = true;
-    query.order_by = vec![
-        OrderBy::dimension("date", true),
-        OrderBy::metric("activeUsers", false),
-    ];
-    query.dimension_filter = Some(
+    )
+    .max_results(1)
+    .offset(4)
+    .keep_empty_rows(true)
+    .order_by(OrderBy::dimension("date", true))
+    .order_by(OrderBy::metric("activeUsers", false))
+    .dimension_filter(
         json!({"filter":{"fieldName":"pageTitle","stringFilter":{"matchType":"EXACT","value":"2026-11-30"}}}),
-    );
-    query.metric_filter = Some(
+    )
+    .metric_filter(
         json!({"filter":{"fieldName":"activeUsers","numericFilter":{"operation":"GREATER_THAN","value":{"int64Value":"3"}}}}),
     );
     Mock::given(path("/v1beta/properties/1234567:runReport"))
@@ -254,6 +268,9 @@ async fn realtime_sends_minute_ranges_and_never_paginates() {
 
 fn application() -> laravel::Application {
     laravel::Application::configure()
+        .with_providers(|providers| {
+            providers.add(spatie_analytics::service_provider());
+        })
         .replace_env(laravel::config::Env::from_iter([
             ("ANALYTICS_PROPERTY_ID", "1234567"),
             ("ANALYTICS_CREDENTIALS_DISK", "analytics-secrets"),
@@ -261,8 +278,7 @@ fn application() -> laravel::Application {
             ("ANALYTICS_CACHE_STORE", "memory"),
             ("ANALYTICS_CACHE_LIFETIME_IN_MINUTES", "1"),
         ]))
-        .with_config(|config, env| {
-            config.set(Config::from_env(env));
+        .with_config(|config, _| {
             config.filesystems.add_disk(
                 "analytics-secrets",
                 laravel::config::filesystems::LocalDisk::new("storage/analytics-secrets"),
@@ -391,7 +407,7 @@ fn native_env_defaults_and_validation() {
     assert_eq!(config.cache_lifetime_in_minutes, 1440);
     let env =
         laravel::config::Env::from_iter([("ANALYTICS_CACHE_LIFETIME_IN_MINUTES", "not-a-number")]);
-    Config::from_env(&env);
+    let _ = Config::from_env(&env);
     assert!(env.validate().is_err());
 }
 
@@ -416,4 +432,111 @@ async fn property_override_changes_report_destination_and_preserves_original_on_
             .active_users,
         0
     );
+}
+
+#[tokio::test]
+async fn provider_defers_credentials_and_shares_a_client_with_application_overrides() {
+    let (server, _) = fixture().await;
+    let config = Config::new("1234567")
+        .unwrap()
+        .endpoint(&server.uri())
+        .unwrap();
+    let app = laravel::Application::configure()
+        .replace_env(laravel::config::Env::from_iter([(
+            "ANALYTICS_PROPERTY_ID",
+            "999",
+        )]))
+        .with_providers(|providers| {
+            providers.add(spatie_analytics::service_provider());
+        })
+        .with_config(move |settings, _| {
+            settings.set(config);
+        })
+        .create();
+    // No credential file exists during boot, and boot must not contact Google.
+    app.boot().await.unwrap();
+    app.scope(async || {
+        let disk = laravel::storage::fake("local").unwrap();
+        disk.put(
+            "analytics/service-account-credentials.json",
+            credentials(&server),
+        )
+        .await
+        .unwrap();
+        let analytics = laravel::container::resolve::<Analytics>().await.unwrap();
+        let same = laravel::container::resolve::<Analytics>().await.unwrap();
+        assert!(std::ptr::eq(&*analytics, &*same));
+        assert_eq!(analytics.property_id(), "1234567");
+        report(
+            &server,
+            &[],
+            &["activeUsers", "screenPageViews"],
+            &[],
+            &["7", "19"],
+            json!([]),
+        )
+        .await;
+        let totals = analytics.fetch_period_totals(period()).await.unwrap();
+        assert_eq!((totals.active_users, totals.screen_page_views), (7, 19));
+    })
+    .await;
+}
+
+#[laravel::test(app = application)]
+async fn zero_cache_lifetime_does_not_resolve_a_cache_store(_app: laravel::Application) {
+    let (server, _) = fixture().await;
+    let disk = laravel::storage::fake("local").unwrap();
+    disk.put(
+        "analytics/service-account-credentials.json",
+        credentials(&server),
+    )
+    .await
+    .unwrap();
+    let mut config = Config::new("1234567")
+        .unwrap()
+        .endpoint(&server.uri())
+        .unwrap();
+    config.cache_store = Some("not-configured".into());
+    config.cache_lifetime_in_minutes = 0;
+    let analytics = Analytics::from_config(config).await.unwrap();
+    for _ in 0..2 {
+        report(
+            &server,
+            &[],
+            &["activeUsers", "screenPageViews"],
+            &[],
+            &["2", "3"],
+            json!([]),
+        )
+        .await;
+        assert_eq!(
+            analytics
+                .fetch_period_totals(period())
+                .await
+                .unwrap()
+                .screen_page_views,
+            3
+        );
+    }
+}
+
+#[tokio::test]
+async fn invalid_queries_return_typed_errors_before_contacting_google() {
+    let (server, analytics) = fixture().await;
+    for (query, expected) in [
+        (Query::new([""], ["country"]), ConfigurationError::Columns),
+        (
+            Query::new(["activeUsers"], ["country"]).max_results(0),
+            ConfigurationError::Pagination,
+        ),
+        (
+            Query::new(["activeUsers"], ["country"]).offset(i64::MAX as u64),
+            ConfigurationError::Pagination,
+        ),
+    ] {
+        assert!(
+            matches!(analytics.get(period(), &query).await, Err(Error::Configuration(error)) if error == expected)
+        );
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
 }

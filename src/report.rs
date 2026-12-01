@@ -1,7 +1,7 @@
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use crate::Error;
+use crate::{Error, ReportError};
 
 /// Active users and pageviews over the entire period, without a date breakdown.
 /// Active users are deduplicated by GA4; summing daily users does not give this total.
@@ -136,15 +136,19 @@ pub(crate) struct Value {
 }
 
 impl Row {
+    pub fn take_dimension(&mut self, index: usize) -> String {
+        std::mem::take(&mut self.dimension_values[index].value)
+    }
+
     pub fn date(&self, index: usize) -> Result<Date, Error> {
         Date::strptime("%Y%m%d", &self.dimension_values[index].value)
-            .map_err(|_| Error::InvalidReport("invalid GA4 date".into()))
+            .map_err(|_| ReportError::Date.into())
     }
 
     pub fn count(&self, index: usize) -> Result<u64, Error> {
         self.metric_values[index]
             .value
             .parse()
-            .map_err(|_| Error::InvalidReport("expected a nonnegative integer count".into()))
+            .map_err(|_| ReportError::Count.into())
     }
 }

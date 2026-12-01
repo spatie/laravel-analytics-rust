@@ -7,9 +7,9 @@ use crate::auth::ServiceAccount;
 use crate::query::{Range, cast};
 use crate::report::Row;
 use crate::{
-    Browser, Config, Country, DailyPageVisitorsAndPageViews, DailyVisitorsAndPageViews, Error,
-    MinuteRange, MostVisitedPage, OperatingSystem, OrderBy, PageVisitorsAndPageViews, Period,
-    Query, Referrer, ReportRow, UserType, VisitorsAndPageViews,
+    Browser, Config, ConfigurationError, Country, DailyPageVisitorsAndPageViews,
+    DailyVisitorsAndPageViews, Error, MinuteRange, MostVisitedPage, OperatingSystem, OrderBy,
+    PageVisitorsAndPageViews, Period, Query, Referrer, ReportRow, UserType, VisitorsAndPageViews,
 };
 
 /// Shared GA4 authentication, HTTP pool, and optional native framework cache.
@@ -43,18 +43,22 @@ impl Analytics {
             .await
             .map_err(Error::Storage)?;
         let credentials = std::str::from_utf8(&credentials).map_err(Error::CredentialsEncoding)?;
-        let mut service = Self::from_service_account_json(config.clone(), credentials)?;
-        if let Some(store) = &config.cache_store {
-            let ttl = config
+        let mut service = Self::from_service_account_json(config, credentials)?;
+        if let Some(store) = service
+            .config
+            .cache_store
+            .as_deref()
+            .filter(|_| service.config.cache_lifetime_in_minutes != 0)
+        {
+            let ttl = service
+                .config
                 .cache_lifetime_in_minutes
                 .checked_mul(60)
-                .ok_or_else(|| {
-                    Error::Configuration("cache lifetime exceeds duration range".into())
-                })?;
-            service = service.with_cache(
+                .ok_or(ConfigurationError::CacheLifetime)?;
+            service.cache = Some((
                 laravel::cache::store(store).map_err(Error::Cache)?,
                 Duration::from_secs(ttl),
-            );
+            ));
         }
         Ok(service)
     }
@@ -141,9 +145,9 @@ impl Analytics {
         max_results: u32,
         offset: u64,
     ) -> Result<Vec<PageVisitorsAndPageViews>, Error> {
-        self.fetch(Kind::Visitors, period, max_results, offset, |row| {
+        self.fetch(Kind::Visitors, period, max_results, offset, |mut row| {
             Ok(PageVisitorsAndPageViews {
-                page_title: row.dimension_values[0].value.clone(),
+                page_title: row.take_dimension(0),
                 active_users: row.count(0)?,
                 screen_page_views: row.count(1)?,
             })
@@ -158,14 +162,20 @@ impl Analytics {
         max_results: u32,
         offset: u64,
     ) -> Result<Vec<DailyPageVisitorsAndPageViews>, Error> {
-        self.fetch(Kind::VisitorsByDate, period, max_results, offset, |row| {
-            Ok(DailyPageVisitorsAndPageViews {
-                page_title: row.dimension_values[0].value.clone(),
-                date: row.date(1)?,
-                active_users: row.count(0)?,
-                screen_page_views: row.count(1)?,
-            })
-        })
+        self.fetch(
+            Kind::VisitorsByDate,
+            period,
+            max_results,
+            offset,
+            |mut row| {
+                Ok(DailyPageVisitorsAndPageViews {
+                    page_title: row.take_dimension(0),
+                    date: row.date(1)?,
+                    active_users: row.count(0)?,
+                    screen_page_views: row.count(1)?,
+                })
+            },
+        )
         .await
     }
 
@@ -207,10 +217,10 @@ impl Analytics {
         max_results: u32,
         offset: u64,
     ) -> Result<Vec<MostVisitedPage>, Error> {
-        self.fetch(Kind::Pages, period, max_results, offset, |row| {
+        self.fetch(Kind::Pages, period, max_results, offset, |mut row| {
             Ok(MostVisitedPage {
-                page_title: row.dimension_values[0].value.clone(),
-                full_page_url: row.dimension_values[1].value.clone(),
+                page_title: row.take_dimension(0),
+                full_page_url: row.take_dimension(1),
                 screen_page_views: row.count(0)?,
             })
         })
@@ -224,9 +234,9 @@ impl Analytics {
         max_results: u32,
         offset: u64,
     ) -> Result<Vec<Referrer>, Error> {
-        self.fetch(Kind::Referrers, period, max_results, offset, |row| {
+        self.fetch(Kind::Referrers, period, max_results, offset, |mut row| {
             Ok(Referrer {
-                page_referrer: row.dimension_values[0].value.clone(),
+                page_referrer: row.take_dimension(0),
                 screen_page_views: row.count(0)?,
             })
         })
@@ -240,9 +250,9 @@ impl Analytics {
         max_results: u32,
         offset: u64,
     ) -> Result<Vec<Country>, Error> {
-        self.fetch(Kind::Countries, period, max_results, offset, |row| {
+        self.fetch(Kind::Countries, period, max_results, offset, |mut row| {
             Ok(Country {
-                country: row.dimension_values[0].value.clone(),
+                country: row.take_dimension(0),
                 screen_page_views: row.count(0)?,
             })
         })
@@ -256,9 +266,9 @@ impl Analytics {
         max_results: u32,
         offset: u64,
     ) -> Result<Vec<Browser>, Error> {
-        self.fetch(Kind::Browsers, period, max_results, offset, |row| {
+        self.fetch(Kind::Browsers, period, max_results, offset, |mut row| {
             Ok(Browser {
-                browser: row.dimension_values[0].value.clone(),
+                browser: row.take_dimension(0),
                 screen_page_views: row.count(0)?,
             })
         })
@@ -272,20 +282,26 @@ impl Analytics {
         max_results: u32,
         offset: u64,
     ) -> Result<Vec<OperatingSystem>, Error> {
-        self.fetch(Kind::OperatingSystems, period, max_results, offset, |row| {
-            Ok(OperatingSystem {
-                operating_system: row.dimension_values[0].value.clone(),
-                screen_page_views: row.count(0)?,
-            })
-        })
+        self.fetch(
+            Kind::OperatingSystems,
+            period,
+            max_results,
+            offset,
+            |mut row| {
+                Ok(OperatingSystem {
+                    operating_system: row.take_dimension(0),
+                    screen_page_views: row.count(0)?,
+                })
+            },
+        )
         .await
     }
 
     /// Active users grouped by new/returning classification.
     pub async fn fetch_user_types(&self, period: Period) -> Result<Vec<UserType>, Error> {
-        self.fetch(Kind::UserTypes, period, 10, 0, |row| {
+        self.fetch(Kind::UserTypes, period, 10, 0, |mut row| {
             Ok(UserType {
-                new_vs_returning: row.dimension_values[0].value.clone(),
+                new_vs_returning: row.take_dimension(0),
                 active_users: row.count(0)?,
             })
         })
@@ -303,9 +319,9 @@ impl Analytics {
         let mut query = Query::new(
             kind.metrics().iter().copied(),
             kind.dimensions().iter().copied(),
-        );
-        query.max_results = max_results;
-        query.offset = offset;
+        )
+        .max_results(max_results)
+        .offset(offset);
         if matches!(kind, Kind::Daily | Kind::VisitorsByDate) {
             query.order_by.push(OrderBy::dimension("date", false));
         } else if !matches!(kind, Kind::Totals | Kind::Visitors | Kind::UserTypes) {

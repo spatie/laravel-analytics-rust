@@ -1,7 +1,7 @@
 use jiff::{Span, civil::Date};
 use serde::Serialize;
 
-use crate::Error;
+use crate::{ConfigurationError, Error};
 
 /// Inclusive calendar dates interpreted in the GA4 property's timezone.
 ///
@@ -17,7 +17,7 @@ impl Period {
     /// Create an inclusive date range. Rejects a start after the end.
     pub fn create(start_date: Date, end_date: Date) -> Result<Self, Error> {
         if start_date > end_date {
-            return Err(Error::Configuration("start date is after end date".into()));
+            return Err(ConfigurationError::PeriodOrder.into());
         }
         Ok(Self {
             start_date,
@@ -29,14 +29,13 @@ impl Period {
     ///
     /// `Period::days(30, today)` includes 31 calendar dates.
     pub fn days(days: u64, today: Date) -> Result<Self, Error> {
-        let days = i64::try_from(days)
-            .map_err(|_| Error::Configuration("days exceed date range".into()))?;
+        let days = i64::try_from(days).map_err(|_| ConfigurationError::PeriodOverflow)?;
         let span = Span::new()
             .try_days(days)
-            .map_err(|_| Error::Configuration("days exceed date range".into()))?;
+            .map_err(|_| ConfigurationError::PeriodOverflow)?;
         let start = today
             .checked_sub(span)
-            .map_err(|_| Error::Configuration("days exceed date range".into()))?;
+            .map_err(|_| ConfigurationError::PeriodOverflow)?;
         Self::create(start, today)
     }
 
@@ -44,10 +43,10 @@ impl Period {
     pub fn months(months: u32, today: Date) -> Result<Self, Error> {
         let span = Span::new()
             .try_months(months)
-            .map_err(|_| Error::Configuration("months exceed date range".into()))?;
+            .map_err(|_| ConfigurationError::PeriodOverflow)?;
         let start = today
             .checked_sub(span)
-            .map_err(|_| Error::Configuration("months exceed date range".into()))?;
+            .map_err(|_| ConfigurationError::PeriodOverflow)?;
         Self::create(start, today)
     }
 
@@ -55,7 +54,7 @@ impl Period {
     pub fn years(years: u32, today: Date) -> Result<Self, Error> {
         let months = years
             .checked_mul(12)
-            .ok_or_else(|| Error::Configuration("years exceed date range".into()))?;
+            .ok_or(ConfigurationError::PeriodOverflow)?;
         Self::months(months, today)
     }
 

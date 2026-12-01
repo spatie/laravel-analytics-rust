@@ -3146,10 +3146,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "spatie-laravel-package-tools",
  "tempfile",
  "thiserror",
  "tokio",
  "wiremock",
+]
+
+[[package]]
+name = "spatie-laravel-package-tools"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-package-tools-rust?rev=f5a00d0986f79b9270a9269739f67baa942b23e1#f5a00d0986f79b9270a9269739f67baa942b23e1"
+dependencies = [
+ "laravel-rust",
 ]
 
 [[package]]
