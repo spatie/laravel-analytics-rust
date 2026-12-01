@@ -6,15 +6,23 @@ weight: 3
 ## Install the crate
 
 - Requires Rust 1.99 or newer, Tokio, and `laravel-rust =0.1.0`.
-- Install version 0.2.0 from crates.io.
+- Install version 0.1.1 from crates.io.
 - Framework default features are disabled. Enable any additional framework features in your application.
 
 ```toml
 [dependencies]
-spatie-laravel-analytics = "0.2.0"
+spatie-laravel-analytics = "0.1.1"
 laravel-rust = { version = "=0.1.0", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
+
+## Upgrade from 0.1.0
+
+Version 0.1.1 includes API changes despite its patch version:
+
+- Run all report requests inside a Laravel request, command or `app.scope(...)`, including clients constructed directly from credentials.
+- `Error::AuthenticationTransport` and `Error::Transport` now contain `laravel::http::client::Error`, not `reqwest::Error`. `Error::Clock` now contains `std::num::TryFromIntError`, not `SystemTimeError`. Update code that inspects these sources.
+- OAuth assertions use the application clock. Freeze or travel time only when the token endpoint is faked. Token renewal still uses monotonic elapsed time.
 
 ## Give the service account access
 

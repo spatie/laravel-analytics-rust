@@ -2,7 +2,7 @@
 
 All notable changes to `spatie-laravel-analytics` will be documented in this file.
 
-## 0.2.0 - 2026-12-01
+## 0.1.1 - 2026-12-01
 
 - Use a dedicated Laravel HTTP client for OAuth and reports, supporting native fakes, redacted logging and tracing without redirects or retries.
 - Sign OAuth assertions using the application clock while retaining monotonic token renewal and existing report/cache behavior.
