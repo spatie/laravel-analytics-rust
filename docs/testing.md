@@ -87,7 +87,7 @@ Freeze time only with a fake token endpoint. OAuth assertions use the applicatio
 
 - `tests/analytics.rs` uses loopback OAuth and GA4 endpoints. It verifies signed JWT claims, bearer headers, token reuse/renewal, pagination, typed results, malformed responses, API errors, and timeouts.
 - Native fake tests verify exact signed claims at a frozen date, report-cache expiry, OAuth/report error classification and single-attempt requests. Loopback redirects verify that neither endpoint forwards credentials.
-- Framework tests boot `laravel-rust =0.1.0` and exercise container resolution, memory-cache hits, expiry, and error recovery.
+- Framework tests boot `laravel-rust >=0.1.0, <1.0` and exercise container resolution, memory-cache hits, expiry, and error recovery.
 - `tests/core_reports.rs` covers named reports, fluent custom queries, filters and ordering, realtime fields, and property switching. Native `storage::fake`, cache, and clock helpers replace external resources.
 - Provider tests cover lazy credential loading, shared client resolution, environment settings, and application overrides. Disabled-cache tests verify that zero lifetime never resolves a store.
 - Build each test application with `Application::configure().for_testing(env!("CARGO_MANIFEST_DIR"))` before registering the provider. Do not share a booted application between tests. `for_testing` supplies the testing environment, a fresh encryption key and in-memory defaults for unset services.

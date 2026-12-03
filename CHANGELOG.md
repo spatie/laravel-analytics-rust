@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-analytics` will be documented in this file.
 
+## 0.1.3 - Unreleased
+
+- Allow Laravel Rust and package-tools releases below 1.0 while retaining the existing minimum versions.
+- Add lowest/latest Laravel Rust compatibility checks and refresh the yanked pin-project-lite lockfile dependency.
+
 ## 0.1.2 - 2026-12-01
 
 - Preserve native testing defaults when setting fixture environment variables, and verify host-route injection of an application replacement without loading package credentials.
