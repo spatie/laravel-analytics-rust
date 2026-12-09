@@ -17,7 +17,7 @@ include = ["/src/", "/tests/", "/build.rs", "/docs/", "/README.md", "/LICENSE.md
 name = "spatie_analytics"
 
 [dependencies]
-jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["use_pem"] }
 laravel-rust = { version = ">=0.1.0, <1.0", default-features = false }
 spatie-laravel-package-tools = ">=0.1.0, <1.0"
 jiff = { version = "1", features = ["serde"] }
