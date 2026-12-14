@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-analytics` will be documented in this file.
 
+## 0.1.5 - 2026-12-14
+
+- Update sha2 to 0.11.3 while preserving existing lowercase SHA-256 report cache keys.
+- Update jsonwebtoken to 12.0.0 and enable its RustCrypto provider for service-account RSA signing.
+
 ## 0.1.4 - 2026-12-07
 
 - Require serde_json 1.0.157 or later to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
