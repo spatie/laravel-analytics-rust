@@ -24,15 +24,15 @@ impl Analytics {
             "runReport"
         };
         let key = format!(
-            "spatie.analytics.v2.{:x}",
-            Sha256::digest(serde_json::to_vec(&(
+            "spatie.analytics.v2.{}",
+            hex::encode(Sha256::digest(serde_json::to_vec(&(
                 &self.identity,
                 self.config.endpoint.as_str(),
                 &self.config.property_id,
                 operation,
                 std::any::type_name::<T>(),
                 &request,
-            ))?)
+            ))?))
         );
         if let Some((cache, _)) = &self.cache
             && let Some(value) = cache.get(&key).await.map_err(Error::Cache)?
