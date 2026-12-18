@@ -9,7 +9,7 @@ use crate::{Analytics, Config};
 /// Resolve the client inside an application scope to load credentials from storage.
 /// Application configuration and service bindings can override the package defaults.
 pub fn service_provider() -> impl ServiceProvider {
-    Package::new("analytics")
+    Package::<Config>::new("analytics")
         .config(|config, env| {
             config.set(Config::from_env(env));
         })

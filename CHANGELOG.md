@@ -2,6 +2,12 @@
 
 All notable changes to `spatie-laravel-analytics` will be documented in this file.
 
+## 0.1.6 - Unreleased
+
+- Require Package Tools >=0.1.10, <1.0 and Laravel Rust >=0.3.0, <1.0. Laravel Rust 0.1 and 0.2 are no longer supported.
+- Use `Package<Config>` internally so nested package providers have distinct identities. The public `impl ServiceProvider` return type is unchanged.
+- Test Laravel Rust 0.3, 0.4 and latest without older Package Tools pins.
+
 ## 0.1.5 - 2026-12-14
 
 - Update sha2 to 0.11.3 while preserving existing lowercase SHA-256 report cache keys.
